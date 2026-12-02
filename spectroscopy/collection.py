@@ -427,9 +427,13 @@ class SpectrumCollection(Sequence):
         """Put every spectrum onto a common axis."""
         return self._batch('resample', x_values)
 
-    def subtract_reference(self, reference, factor=1.0):
-        """Subtract one reference from every spectrum, with a common factor."""
-        return self._batch('subtract_reference', reference, factor)
+    def subtract_reference(self, reference, factor=1.0, **kwargs):
+        """
+        Subtract one reference from every spectrum. A number is a common
+        factor; ``factor='fit'`` (with ``region=``) fits one per spectrum, each
+        recorded in that spectrum's history.
+        """
+        return self._batch('subtract_reference', reference, factor, **kwargs)
 
     def select(self, predicate) -> SpectrumCollection:
         """The spectra for which ``predicate(spectrum)`` is true."""

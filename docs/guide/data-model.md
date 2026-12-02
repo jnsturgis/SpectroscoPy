@@ -134,6 +134,16 @@ cropped = spectrum.crop(900, 1800)     # spectrum is unchanged
 This costs a copy and buys the ability to branch, compare and go back — and it
 is what makes the history meaningful, since each result carries its own.
 
+For an operation the library does not provide, compute the new y yourself and
+wrap it with `with_y`, which records a step under the name you give:
+
+```python
+clipped = spectrum.with_y(np.clip(spectrum.y, 0, None), 'clip_negative')
+```
+
+(`Spectrum.clip` is an old, deprecated name for selecting x points, the same as
+`crop`. It does not bound y values the way `numpy.clip` does.)
+
 ## History
 
 Every operation records its name and its arguments.
@@ -197,6 +207,11 @@ Reductions: `mean`, `median`, `std`, `sem`. Batch operations —
 `crop`, `baseline_correct`, `normalize`, `smooth`, `resample`,
 `subtract_reference` — apply to every member and return a new collection.
 `select(predicate)` filters, `map(function)` does anything else.
+
+Indexing works like a numpy array: `spectra[0]` is one spectrum, while
+`spectra[2:5]`, `spectra[[4, 0]]` and `spectra[mask]` are collections. A mask
+has one entry per spectrum, so selecting by parameter is
+`spectra[spectra.parameters > 30]`. `take(indices)` does the same as a method.
 
 `to_matrix()` returns `(x, X)` with `X` of shape (n_spectra, n_points), which
 is the handover to any multivariate analysis.

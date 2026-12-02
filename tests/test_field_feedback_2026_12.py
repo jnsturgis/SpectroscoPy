@@ -117,3 +117,84 @@ def test_clip_says_it_is_not_numpy_clip():
     spectrum = _series(1)[0]
     with pytest.warns(DeprecationWarning, match='numpy.clip'):
         spectrum.clip(spectrum.x < 1500)
+
+
+# -- D13: reference subtraction with a fitted factor --------------------------
+
+def _wet_film(true_factor, offset=0.0, slope=0.0, seed=1):
+    """A protein band (1650) on water: water has a band at 2130 as well."""
+    x = np.linspace(1000.0, 2600.0, 801)
+    water = _band(x, 1640, 40, 1.0) + _band(x, 2130, 150, 0.15)
+    protein = _band(x, 1655, 25, 0.4) + _band(x, 1545, 30, 0.25)
+    rng = np.random.default_rng(seed)
+    y = (protein + true_factor * water + offset + slope * (x - 1800) / 800
+         + 0.0005 * rng.standard_normal(len(x)))
+    return (Spectrum(x, y, technique='ATR-FTIR', name='film'),
+            Spectrum(x, water, technique='ATR-FTIR', name='water'),
+            protein)
+
+
+def test_a_fitted_factor_recovers_the_true_one():
+    film, water, protein = _wet_film(0.73, offset=0.004, slope=0.003)
+    dry = film.subtract_reference(water, factor='fit', region=(1900, 2400))
+    step = dry.history[-1]
+    assert step.params['factor'] == pytest.approx(0.73, abs=0.01)
+    assert step.params['fitted'] is True
+    assert 0 < step.params['factor_stderr'] < 0.01
+    # what is left in amide I is the protein, give or take the offset
+    band = (film.x > 1600) & (film.x < 1700)
+    assert np.allclose(dry.y[band], protein[band], atol=0.02)
+
+
+def test_without_a_baseline_term_an_offset_biases_the_factor():
+    film, water, _ = _wet_film(0.73, offset=0.02)
+    plain = film.subtract_reference(water, factor='fit', region=(1900, 2400),
+                                    baseline_order=None)
+    with_baseline = film.subtract_reference(water, factor='fit',
+                                            region=(1900, 2400))
+    error = lambda s: abs(s.history[-1].params['factor'] - 0.73)  # noqa: E731
+    assert error(with_baseline) < error(plain)
+
+
+def test_several_regions_can_be_fitted_together():
+    film, water, _ = _wet_film(0.5)
+    dry = film.subtract_reference(water, factor='fit',
+                                  region=[(1900, 2400), (1750, 1800)])
+    assert dry.history[-1].params['factor'] == pytest.approx(0.5, abs=0.01)
+    assert len(dry.history[-1].params['region']) == 2
+
+
+def test_a_collection_fits_one_factor_per_spectrum():
+    films = [_wet_film(f, seed=i)[0] for i, f in enumerate((0.2, 0.5, 0.9))]
+    water = _wet_film(0.0)[1]
+    dry = SpectrumCollection(films).subtract_reference(
+        water, factor='fit', region=(1900, 2400))
+    factors = [s.history[-1].params['factor'] for s in dry]
+    assert factors == pytest.approx([0.2, 0.5, 0.9], abs=0.01)
+
+
+def test_fit_needs_a_region():
+    film, water, _ = _wet_film(0.5)
+    with pytest.raises(ValueError, match='region'):
+        film.subtract_reference(water, factor='fit')
+    with pytest.raises(ValueError, match="only used with factor='fit'"):
+        film.subtract_reference(water, factor=0.5, region=(1900, 2400))
+    with pytest.raises(ValueError, match="'fit'"):
+        film.subtract_reference(water, factor='auto')
+
+
+def test_a_region_without_the_reference_warns():
+    film, water, _ = _wet_film(0.5)
+    inverted = Spectrum(film.x, -film.y, technique='ATR-FTIR')
+    with pytest.warns(RuntimeWarning, match='fitted reference factor'):
+        inverted.subtract_reference(water, factor='fit', region=(1900, 2400))
+
+
+def test_a_fitted_subtraction_survives_a_spy_round_trip(tmp_path):
+    film, water, _ = _wet_film(0.73)
+    dry = film.subtract_reference(water, factor='fit', region=(1900, 2400))
+    path = tmp_path / 'dry.spy'
+    dry.write(path)
+    again = Spectrum.read(path)
+    assert again.history[-1].params['factor'] == pytest.approx(
+        dry.history[-1].params['factor'])

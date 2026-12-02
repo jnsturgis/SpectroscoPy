@@ -358,6 +358,35 @@ print(cleaned.history[-1])
 The factor is an argument so it lands in the history. It is usually the one
 number in an analysis chosen by eye, and the one most worth recording.
 
+### Fitting the factor
+
+`factor='fit'` finds it by least squares instead, over a `region` where the
+reference has a band and the sample has none. For a protein in water that is
+the water combination band near 2130 cm⁻¹. A low-order polynomial is fitted
+alongside (`baseline_order=1` by default), so a small offset between the two
+spectra does not bias the factor. The fitted value, its standard error, the
+region and the residual all go into the history.
+
+```{code-cell}
+xw = np.linspace(1000, 2600, 801)
+water = spc.Spectrum(xw, gauss(xw, 1640, 80, 1.0) + gauss(xw, 2130, 300, 0.15),
+                     technique='ATR-FTIR', name='water')
+protein = gauss(xw, 1655, 50, 0.4) + gauss(xw, 1545, 60, 0.25)
+noise = 0.001 * np.random.default_rng(0).standard_normal(len(xw))
+film = spc.Spectrum(xw, protein + 0.73 * water.y + 0.004 + noise,
+                    technique='ATR-FTIR', name='wet film')
+
+dry = film.subtract_reference(water, factor='fit', region=(1900, 2400))
+step = dry.history[-1].params
+print(f"factor {step['factor']:.3f} +/- {step['factor_stderr']:.3f}")
+```
+
+The answer is only as good as the region. If the sample absorbs there too,
+the fit will happily scale the reference to cover the sample's own band.
+Several ranges can be given as a list, and a collection fits one factor per
+spectrum. Look at the result: a fitted factor is a measurement, not a
+guarantee.
+
 ## Multivariate
 
 Needs `pip install "spectroscopy[multivariate]"`.

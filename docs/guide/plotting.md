@@ -152,6 +152,9 @@ ax.axis('off');
 Colours are assigned in fixed order from the start of the list, never shuffled,
 so a series keeps its colour when the set it is drawn with changes. Past six
 the colours repeat but the line style advances, so the pair stays unique.
+When you pass your own `colors=`, for example a ramp over a time series, the
+lines stay solid: your colours already tell them apart. Pass `ls=` to choose a
+style anyway.
 
 ```{code-cell}
 for index in (0, 1, 5, 6, 7):

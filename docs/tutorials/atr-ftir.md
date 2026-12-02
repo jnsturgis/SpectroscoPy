@@ -113,6 +113,12 @@ Try a few and look. Increase it until the 1640 cm⁻¹ water band flattens, and
 stop before it goes negative — a trough there means you have over-subtracted.
 Cellulose here is nearly dry, hence the very small factor; glucose was measured
 in solution.
+
+`subtract_reference(water, factor='fit', region=...)` fits the factor instead
+(see [Processing](../guide/processing.md)). On these files the answer depends
+on the region: the water combination band at 1900–2400 cm⁻¹ gives about 0.4
+for glucose, whose sugar OH bands overlap the water's elsewhere. Treat a fitted
+factor as a starting point to check by eye, not as the answer.
 :::
 
 ## 5. Baseline and normalise

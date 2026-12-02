@@ -208,6 +208,65 @@ def _infer_file_type( name ):
     from spectroscopy.io import registry  # noqa: PLC0415
     return registry.infer_file_type(name)
 
+
+def _fit_reference_factor(x, y, reference, region, baseline_order):
+    """
+    Least-squares scale factor for ``reference`` against ``y`` over
+    ``region``, with an optional polynomial baseline fitted alongside.
+
+    Returns (factor, details) where details records what was fitted, for the
+    history.
+    """
+    if region is None:
+        raise ValueError(
+            "factor='fit' needs region=(low, high): a range where the sample "
+            "has no bands of its own and the reference does")
+    ranges = [region] if np.ndim(region) == 1 else list(region)
+    mask = np.zeros(len(x), dtype=bool)
+    for low, high in ranges:
+        low, high = min(low, high), max(low, high)
+        mask |= (x >= low) & (x <= high)
+
+    order = -1 if baseline_order is None else int(baseline_order)
+    columns = 1 + (order + 1)
+    if mask.sum() < columns + 2:
+        raise ValueError(
+            f"region {region} holds {int(mask.sum())} points, too few to fit "
+            f"a factor and a baseline of order {baseline_order}")
+
+    xs = x[mask]
+    centred = (xs - xs.mean()) / (np.ptp(xs) or 1.0)
+    design = np.column_stack(
+        [reference[mask]] + [centred ** k for k in range(order + 1)])
+    target = y[mask]
+    coefficients, *_ = np.linalg.lstsq(design, target, rcond=None)
+    residual = target - design @ coefficients
+    dof = max(len(target) - columns, 1)
+    variance = float(residual @ residual) / dof
+    try:
+        covariance = variance * np.linalg.inv(design.T @ design)
+        stderr = float(np.sqrt(covariance[0, 0]))
+    except np.linalg.LinAlgError:
+        stderr = float('nan')
+
+    factor = float(coefficients[0])
+    # A factor near zero is a legitimate answer (a nearly dry film); only one
+    # clearly below zero says the region is wrong.
+    if factor < -2 * stderr:
+        warnings.warn(
+            f"the fitted reference factor is {factor:.3g}: the reference does "
+            f"not explain the sample in {region}. Check that the region holds "
+            "a band of the reference and none of the sample.",
+            RuntimeWarning, stacklevel=3)
+    return factor, {
+        "fitted": True,
+        "factor_stderr": stderr,
+        "region": [tuple(float(v) for v in r) for r in ranges],
+        "baseline_order": baseline_order,
+        "rms_residual": float(np.sqrt(np.mean(residual ** 2))),
+    }
+
+
 class Spectrum:
     """A class for spectra."""
 
@@ -676,7 +735,8 @@ class Spectrum:
 #   Some samples that manipulate the data.
 #
 ##=============================================================================
-    def subtract_reference(self, other, factor=1.0) -> "Spectrum":
+    def subtract_reference(self, other, factor=1.0, *, region=None,
+                           baseline_order=1) -> "Spectrum":
         """
         Subtract a scaled reference spectrum, returning a new Spectrum.
 
@@ -690,13 +750,34 @@ class Spectrum:
         ----------
         other : Spectrum
             The reference (buffer, water, water vapour, PEG ...).
-        factor : float
-            Scaling applied to ``other`` before subtraction.
+        factor : float or ``'fit'``
+            Scaling applied to ``other`` before subtraction. ``'fit'`` finds
+            it by least squares over ``region``: the factor that makes the
+            sample and the scaled reference agree where only the reference
+            contributes. The fitted value, its standard error and the region
+            are recorded in the history.
+        region : (low, high) or list of (low, high), required with ``'fit'``
+            Where to fit: a stretch where the sample itself has no bands but
+            the reference does, e.g. the water combination band at
+            1900-2400 cm-1 for an ATR spectrum of a protein in water.
+            Several ranges may be given. Bounds are order-insensitive.
+        baseline_order : int or None, default 1
+            With ``'fit'``, a polynomial of this order is fitted alongside the
+            factor, so a small offset or slope between the two spectra does
+            not bias it. ``None`` fits the factor alone. The polynomial is
+            only used for fitting; it is not subtracted.
 
         Returns
         -------
         Spectrum
             A new spectrum; the original is untouched.
+
+        Examples
+        --------
+        >>> dry = film.subtract_reference(water, factor='fit',    # doctest: +SKIP
+        ...                               region=(1900, 2400))
+        >>> dry.history[-1].parameters['factor']                 # doctest: +SKIP
+        0.734
         """
         if not isinstance(other, Spectrum):
             raise TypeError(spectroscopy.messages.SPEC_MATH_ERR)
@@ -706,11 +787,22 @@ class Spectrum:
                 f"{len(self)}; resample it first, e.g. ref.resample(spec.x)"
             )
 
+        details = {}
+        if isinstance(factor, str):
+            if factor != 'fit':
+                raise ValueError(
+                    f"factor must be a number or 'fit', got {factor!r}")
+            factor, details = _fit_reference_factor(
+                self.x, self.y, other.y, region, baseline_order)
+        elif region is not None:
+            raise ValueError("region is only used with factor='fit'")
+
         result = self._derive(
             y=self.y - factor * other.y,
             step=ProcessingStep("subtract_reference", {
                 "reference": describe_operand(other),
                 "factor": float(factor),
+                **details,
             }),
         )
 
