@@ -387,6 +387,71 @@ Several ranges can be given as a list, and a collection fits one factor per
 spectrum. Look at the result: a fitted factor is a measurement, not a
 guarantee.
 
+## Levelling
+
+An ATR spectrum usually has a small offset that drifts from scan to scan,
+often slightly negative. `level(region)` subtracts the mean over a band-free
+range and changes nothing else. NMF refuses negative data, so this is the
+step to take before decomposing a set of ATR spectra.
+
+```python
+films = films.level((3800, 4000))      # a collection levels every member
+```
+
+## Band heights and areas
+
+```{code-cell}
+xb = np.linspace(1500, 1800, 601)
+band = spc.Spectrum(xb, gauss(xb, 1650, 30, 1.0) + 0.2 + 4e-4 * (xb - 1500),
+                    technique='ATR-FTIR', name='amide I on a slope')
+
+print("height, raw          ", round(band.band_height(1650), 3))
+print("height, line removed ", round(band.band_height(1650, baseline=(1560, 1740)), 3))
+print("area, line removed   ", round(band.band_area(1560, 1740), 2))
+```
+
+`band_height(centre, baseline=(low, high))` draws a straight line between the
+spectrum's values at `low` and `high` and measures the band above it.
+`search=` takes the maximum within that distance of `centre`, for a band that
+shifts a little. `band_area(low, high)` integrates between the limits, by
+default above the straight line joining the two ends.
+
+On a collection, `band_trace` measures every member and returns the values
+against the collection's parameter, ready to plot:
+
+```{code-cell}
+drying = []
+for minutes in (0, 5, 10, 20, 40):
+    scan = spc.Spectrum(xb, gauss(xb, 1640, 40, np.exp(-minutes / 15)) +
+                        gauss(xb, 1655, 30, 0.3), technique='ATR-FTIR')
+    scan.metadata['parameter'] = minutes
+    drying.append(scan)
+
+t, water = spc.SpectrumCollection(drying).band_trace(
+    'height', 1640, baseline=(1560, 1740))
+fig, ax = plt.subplots(figsize=(5, 2.5))
+ax.plot(t, water, 'o-')
+ax.set_xlabel('time / min'); ax.set_ylabel('height at 1640');
+```
+
+## Comparing two spectra
+
+`a.similarity(b)` puts a number on "are these the same shape?". The default is
+Pearson's correlation, which ignores scale and offset, so 1 means identical
+shapes. `method='overlap'` is the normalised dot product, which ignores scale
+but not offset. `derivative=2` compares second derivatives, which removes
+baselines and separates overlapping bands. That is the usual way to ask
+whether a component looks the same alone and in a mixture. `region=` limits
+the comparison, and a spectrum on a different x axis is interpolated.
+
+```{code-cell}
+alone = spc.Spectrum(xb, gauss(xb, 1650, 30, 1.0), technique='ATR-FTIR')
+in_mix = spc.Spectrum(xb, 0.6 * gauss(xb, 1652, 30, 1.0) + 0.3 + 5e-4 * (xb - 1500),
+                      technique='ATR-FTIR')
+print("correlation       ", round(alone.similarity(in_mix), 3))
+print("2nd derivative    ", round(alone.similarity(in_mix, derivative=2), 3))
+```
+
 ## Multivariate
 
 Needs `pip install "spectroscopy[multivariate]"`.

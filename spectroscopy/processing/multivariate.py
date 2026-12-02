@@ -228,7 +228,8 @@ def _check_non_negative(matrix, method):
         return matrix
     raise ValueError(
         f"NMF needs non-negative data but the most negative value is "
-        f"{smallest:.4g}. Baseline-correct first, or clip with "
+        f"{smallest:.4g}. Level it over a band-free region first, e.g. "
+        f"collection.level((3800, 4000)) for ATR, baseline-correct, or clip with "
         f"numpy.clip(X, 0, None) if the negatives are just noise about zero."
     )
 

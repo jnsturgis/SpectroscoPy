@@ -209,6 +209,32 @@ def _infer_file_type( name ):
     return registry.infer_file_type(name)
 
 
+
+def _region_mask(x, region):
+    low, high = region
+    low, high = min(low, high), max(low, high)
+    return (x >= low) & (x <= high)
+
+
+def _sorted_xy(x, y):
+    """x ascending, for interpolation and integration."""
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    order = np.argsort(x, kind='stable')
+    return x[order], y[order]
+
+
+def _line(x, y, baseline):
+    """The straight line through the spectrum at baseline=(low, high), or None."""
+    if baseline is None:
+        return None
+    low, high = baseline
+    y_low, y_high = np.interp([low, high], x, y)
+    if low == high:
+        raise ValueError("baseline needs two different x values")
+    return lambda at: y_low + (np.asarray(at) - low) * (y_high - y_low) / (high - low)
+
+
 def _fit_reference_factor(x, y, reference, region, baseline_order):
     """
     Least-squares scale factor for ``reference`` against ``y`` over
@@ -818,6 +844,141 @@ class Spectrum:
         else:
             result.metadata['reference'] = f"{their_sample} + {own} - {theirs}"
         return result
+
+    def level(self, region) -> "Spectrum":
+        """
+        Shift the spectrum so its mean over ``region`` is zero.
+
+        For a region with no bands -- 3800-4000 cm-1 on an ATR spectrum --
+        this removes the small offset that drifts between scans. That offset
+        is often slightly negative, which is enough for NMF to refuse the
+        data. Unlike a baseline correction it changes nothing but the offset.
+
+        Parameters
+        ----------
+        region : (low, high)
+            Bounds are order-insensitive.
+        """
+        mask = _region_mask(self.x, region)
+        if not mask.any():
+            raise ValueError(
+                f"level region {region} selects no points; the spectrum spans "
+                f"{self.x.min():g} to {self.x.max():g} {self.x_unit}")
+        offset = float(np.mean(self.y[mask]))
+        return self._derive(
+            y=self.y - offset,
+            step=ProcessingStep("level", {"region": [float(v) for v in region],
+                                          "offset": offset}))
+
+    # -- band metrics --------------------------------------------------------
+
+    def band_height(self, centre, baseline=None, *, search=None) -> float:
+        """
+        The height of a band at ``centre``.
+
+        Parameters
+        ----------
+        centre : float
+            Where to read the band, in x units.
+        baseline : (low, high), optional
+            Subtract a straight line drawn between the spectrum's values at
+            ``low`` and ``high``, evaluated at the band. Without it the raw y
+            value is returned.
+        search : float, optional
+            Take the largest value within +/- ``search`` of ``centre``
+            instead of the value at ``centre``, for a band that moves a
+            little between spectra.
+        """
+        x, y = _sorted_xy(self.x, self.y)
+        position = float(centre)
+        if search is not None:
+            window = (x >= centre - search) & (x <= centre + search)
+            if not window.any():
+                raise ValueError(f"no points within {search} of {centre}")
+            line = _line(x, y, baseline)
+            corrected = y[window] - (line(x[window]) if line else 0.0)
+            best = int(np.argmax(corrected))
+            return float(corrected[best])
+        value = float(np.interp(position, x, y))
+        line = _line(x, y, baseline)
+        return value - (float(line(position)) if line else 0.0)
+
+    def band_area(self, low, high, baseline='linear') -> float:
+        """
+        The integrated area of a band between ``low`` and ``high``.
+
+        Parameters
+        ----------
+        low, high : float
+            Integration limits, order-insensitive.
+        baseline : ``'linear'`` or None
+            ``'linear'`` (the default) subtracts the straight line joining the
+            spectrum's values at the two limits, which is the usual band-area
+            convention. None integrates the raw values.
+
+        The area is in y-unit x x-unit, and positive for a band that points up
+        whichever way round the x axis runs.
+        """
+        low, high = min(low, high), max(low, high)
+        x, y = _sorted_xy(self.x, self.y)
+        inside = (x > low) & (x < high)
+        xs = np.concatenate([[low], x[inside], [high]])
+        ys = np.interp(xs, x, y)
+        if baseline == 'linear':
+            ys = ys - np.interp(xs, [low, high], [ys[0], ys[-1]])
+        elif baseline is not None:
+            raise ValueError(f"baseline must be 'linear' or None, got {baseline!r}")
+        return float(np.sum(np.diff(xs) * (ys[1:] + ys[:-1]) / 2.0))
+
+    def similarity(self, other, region=None, *, method='correlation',
+                   derivative=0, window_length=11) -> float:
+        """
+        A number for "are these two spectra the same shape?".
+
+        Parameters
+        ----------
+        other : Spectrum
+            Interpolated onto this spectrum's x values if they differ.
+        region : (low, high), optional
+            Compare only this range.
+        method : ``'correlation'`` or ``'overlap'``
+            ``'correlation'`` is Pearson's r: insensitive to scale and offset,
+            1 for identical shapes. ``'overlap'`` is the normalised dot
+            product (cosine similarity): insensitive to scale but not offset.
+        derivative : 0 or 2
+            Compare second derivatives instead, which removes baselines and
+            sharpens overlapping bands -- the usual way to compare a component
+            alone with the same component in a mixture.
+        window_length : int
+            Savitzky-Golay window for the derivative, in points.
+        """
+        if not isinstance(other, Spectrum):
+            raise TypeError("similarity compares two Spectrum objects")
+        x = np.asarray(self.x, dtype=float)
+        a = np.asarray(self.y, dtype=float)
+        if len(other) == len(self) and np.allclose(other.x, x):
+            b = np.asarray(other.y, dtype=float)
+        else:
+            ox, oy = _sorted_xy(other.x, other.y)
+            b = np.interp(x, ox, oy, left=np.nan, right=np.nan)
+        if derivative:
+            if derivative != 2:
+                raise ValueError("derivative must be 0 or 2")
+            a = common.derivative(a, order=2, window_length=window_length)
+            b = common.derivative(b, order=2, window_length=window_length)
+        mask = np.isfinite(a) & np.isfinite(b)
+        if region is not None:
+            mask &= _region_mask(x, region)
+        if mask.sum() < 3:
+            raise ValueError("fewer than 3 points in common to compare")
+        a, b = a[mask], b[mask]
+        if method == 'correlation':
+            a, b = a - a.mean(), b - b.mean()
+        elif method != 'overlap':
+            raise ValueError(
+                f"method must be 'correlation' or 'overlap', got {method!r}")
+        norm = float(np.sqrt(np.sum(a * a) * np.sum(b * b)))
+        return float(np.sum(a * b) / norm) if norm else float('nan')
 
 ##=============================================================================
 #

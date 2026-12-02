@@ -198,3 +198,118 @@ def test_a_fitted_subtraction_survives_a_spy_round_trip(tmp_path):
     again = Spectrum.read(path)
     assert again.history[-1].params['factor'] == pytest.approx(
         dry.history[-1].params['factor'])
+
+
+# -- C12: levelling ---------------------------------------------------------
+
+def test_level_zeroes_the_mean_over_the_region():
+    x = np.linspace(900.0, 4000.0, 1551)
+    spectrum = Spectrum(x, _band(x, 1650, 20) - 0.004, technique='ATR-FTIR')
+    levelled = spectrum.level((3800, 4000))
+    flat = (x >= 3800)
+    assert abs(levelled.y[flat].mean()) < 1e-12
+    assert levelled.history[-1].name == 'level'
+    assert levelled.history[-1].params['offset'] == pytest.approx(-0.004)
+    assert levelled.y.max() == pytest.approx(1.0, abs=1e-3)     # band unchanged
+
+
+def test_levelling_lets_nmf_accept_slightly_negative_atr_data():
+    pytest.importorskip('sklearn')
+    from spectroscopy.processing import multivariate
+    x = np.linspace(900.0, 4000.0, 600)
+    films = SpectrumCollection([
+        Spectrum(x, a * _band(x, 1650, 20) + (1 - a) * _band(x, 1050, 30) - 0.003,
+                 technique='ATR-FTIR', name=f"s{i}")
+        for i, a in enumerate(np.linspace(0.1, 0.9, 6))])
+    with pytest.raises(ValueError, match='level'):
+        multivariate.decompose(films, method='nmf', n_components=2)
+    multivariate.decompose(films.level((3800, 4000)), method='nmf',
+                           n_components=2)
+
+
+# -- D14: band metrics --------------------------------------------------------
+
+def test_band_area_of_a_gaussian_on_a_slope():
+    x = np.linspace(1500.0, 1800.0, 1501)
+    width = 15.0
+    y = _band(x, 1650, width, 2.0) + 0.001 * (x - 1500)
+    spectrum = Spectrum(x, y, technique='ATR-FTIR')
+    expected = 2.0 * width * np.sqrt(np.pi)
+    assert spectrum.band_area(1580, 1720) == pytest.approx(expected, rel=1e-3)
+    assert spectrum.band_area(1720, 1580) == pytest.approx(expected, rel=1e-3)
+
+
+def test_band_area_does_not_depend_on_axis_direction():
+    x = np.linspace(1800.0, 1500.0, 1501)                 # descending, like FTIR
+    spectrum = Spectrum(x, _band(x, 1650, 15), technique='ATR-FTIR')
+    assert spectrum.band_area(1580, 1720) > 0
+
+
+def test_band_height_with_and_without_a_baseline():
+    x = np.linspace(1500.0, 1800.0, 1501)
+    y = _band(x, 1650, 15, 1.0) + 0.5 + 0.001 * (x - 1650)
+    spectrum = Spectrum(x, y, technique='ATR-FTIR')
+    assert spectrum.band_height(1650) == pytest.approx(1.5, abs=1e-3)
+    assert spectrum.band_height(1650, baseline=(1550, 1750)) == pytest.approx(
+        1.0, abs=1e-3)
+
+
+def test_band_height_can_search_for_a_band_that_moves():
+    x = np.linspace(1500.0, 1800.0, 1501)
+    spectrum = Spectrum(x, _band(x, 1656, 15), technique='ATR-FTIR')
+    assert spectrum.band_height(1650) < 0.9
+    assert spectrum.band_height(1650, search=10) == pytest.approx(1.0, abs=1e-3)
+
+
+def test_band_trace_follows_the_parameter():
+    x = np.linspace(1500.0, 1800.0, 601)
+    times = [0.0, 5.0, 10.0, 20.0]
+    spectra = []
+    for t in times:
+        s = Spectrum(x, _band(x, 1640, 20, np.exp(-t / 10)), technique='ATR-FTIR')
+        s.metadata['parameter'] = t
+        spectra.append(s)
+    t, heights = SpectrumCollection(spectra).band_trace(
+        'height', 1640, baseline=(1550, 1750))
+    assert list(t) == times
+    assert heights == pytest.approx(np.exp(-np.array(times) / 10), abs=1e-3)
+    _, areas = SpectrumCollection(spectra).band_trace('area', 1580, 1700)
+    assert np.all(np.diff(areas) < 0)
+    with pytest.raises(ValueError, match="'height' or 'area'"):
+        SpectrumCollection(spectra).band_trace('width', 1640)
+
+
+# -- D21: similarity ----------------------------------------------------------
+
+def test_identical_shapes_score_one_whatever_the_scale():
+    x = np.linspace(1500.0, 1800.0, 601)
+    a = Spectrum(x, _band(x, 1650, 15), technique='ATR-FTIR')
+    b = Spectrum(x, 3 * _band(x, 1650, 15) + 0.2, technique='ATR-FTIR')
+    assert a.similarity(b) == pytest.approx(1.0)
+    assert a.similarity(b, method='overlap') < 0.99      # overlap sees the offset
+
+
+def test_a_shifted_band_scores_lower():
+    x = np.linspace(1500.0, 1800.0, 601)
+    a = Spectrum(x, _band(x, 1650, 15), technique='ATR-FTIR')
+    near = Spectrum(x, _band(x, 1655, 15), technique='ATR-FTIR')
+    far = Spectrum(x, _band(x, 1680, 15), technique='ATR-FTIR')
+    assert 1 > a.similarity(near) > a.similarity(far)
+
+
+def test_second_derivative_similarity_ignores_a_baseline():
+    x = np.linspace(1500.0, 1800.0, 601)
+    a = Spectrum(x, _band(x, 1650, 15), technique='ATR-FTIR')
+    tilted = Spectrum(x, _band(x, 1650, 15) + 0.01 * (x - 1500) ** 1.5 / 100,
+                      technique='ATR-FTIR')
+    assert a.similarity(tilted, derivative=2) > a.similarity(tilted)
+    assert a.similarity(tilted, derivative=2) > 0.98
+
+
+def test_similarity_interpolates_a_different_axis_and_respects_region():
+    x = np.linspace(1500.0, 1800.0, 601)
+    other_x = np.linspace(1450.0, 1850.0, 333)
+    a = Spectrum(x, _band(x, 1650, 15) + _band(x, 1550, 10), technique='ATR-FTIR')
+    b = Spectrum(other_x, _band(other_x, 1650, 15), technique='ATR-FTIR')
+    assert a.similarity(b, region=(1600, 1700)) == pytest.approx(1.0, abs=1e-3)
+    assert a.similarity(b) < 0.95

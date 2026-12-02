@@ -27,8 +27,8 @@ keywords:
   - JCAMP-DX
   - reproducibility
 license: MPL-2.0
-version: 0.20.0
-date-released: "2026-11-24"
+version: 0.21.0
+date-released: "2026-12-02"
 
 references:
   - type: software

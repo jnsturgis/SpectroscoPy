@@ -435,6 +435,26 @@ class SpectrumCollection(Sequence):
         """
         return self._batch('subtract_reference', reference, factor, **kwargs)
 
+    def level(self, region):
+        """Shift every spectrum so its mean over ``region`` is zero."""
+        return self._batch('level', region)
+
+    def band_trace(self, metric, *args, **kwargs):
+        """
+        A band metric for every spectrum, against the collection's parameter.
+
+        ``metric`` is ``'height'`` (arguments as ``Spectrum.band_height``) or
+        ``'area'`` (as ``Spectrum.band_area``). Returns ``(parameters,
+        values)`` as arrays, ready to plot: e.g. the 1640 cm-1 water band
+        against drying time.
+        """
+        methods = {'height': 'band_height', 'area': 'band_area'}
+        if metric not in methods:
+            raise ValueError(f"metric must be 'height' or 'area', got {metric!r}")
+        values = np.array([getattr(s, methods[metric])(*args, **kwargs)
+                           for s in self._spectra], dtype=float)
+        return self.parameters, values
+
     def select(self, predicate) -> SpectrumCollection:
         """The spectra for which ``predicate(spectrum)`` is true."""
         return self._like([s for s in self._spectra if predicate(s)])

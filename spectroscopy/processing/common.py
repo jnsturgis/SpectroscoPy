@@ -232,7 +232,7 @@ def als_baseline(y, lam=1e6, p=0.01, niter=10):
     if size < 3:
         return y.copy()
 
-    differences = sparse.diags([1, -2, 1], [0, 1, 2], shape=(size - 2, size))
+    differences = sparse.diags([1.0, -2.0, 1.0], [0, 1, 2], shape=(size - 2, size))
     # CSC throughout: spsolve wants it, and a DIA sum warns on every call.
     smoothness = (lam * differences.T.dot(differences)).tocsc()
 
