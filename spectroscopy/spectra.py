@@ -589,6 +589,24 @@ class Spectrum:
             result.history = list(result.history) + [step]
         return result
 
+    def with_y(self, y, step, **parameters) -> "Spectrum":
+        """
+        A copy of this spectrum with new y values, and ``step`` recorded in
+        its history.
+
+        For operations the library does not provide, so they still leave a
+        trace: ``s.with_y(np.clip(s.y, 0, None), 'clip_negative')``, or
+        subtracting a baseline computed elsewhere. ``parameters`` are stored
+        with the step.
+        """
+        y = np.asarray(y)
+        if y.shape != self.y.shape:
+            raise ValueError(
+                f"with_y needs {self.y.shape[0]} values, one per x point; got "
+                f"shape {y.shape}"
+            )
+        return self._derive(y=y, step=ProcessingStep(str(step), parameters))
+
     def _arithmetic(self, other, operation, symbol, reflected=False):
         """Shared body for the arithmetic dunders, including history."""
         if isinstance(other, Spectrum):
@@ -876,14 +894,18 @@ class Spectrum:
 
     def clip(self, region) -> "Spectrum":
         """
-        Deprecated alias for ``crop`` taking a boolean mask.
+        Deprecated alias for ``crop`` taking a boolean mask. To be removed.
 
         The old version mutated in place and returned None, which made it
         impossible to record in history; it is now non-mutating like everything
         else. Prefer ``crop(x_min, x_max)``.
+
+        It does **not** do what ``numpy.clip`` does (bound the y values). For
+        that, use ``s.with_y(np.clip(s.y, low, high), 'clip')``.
         """
-        warnings.warn("Spectrum.clip() is deprecated and no longer mutates in "
-                      "place; use crop(x_min, x_max).",
+        warnings.warn("Spectrum.clip() is deprecated: it selects x points (use "
+                      "crop(x_min, x_max)); it does not bound y values like "
+                      "numpy.clip (use with_y(np.clip(s.y, lo, hi), 'clip')).",
                       DeprecationWarning, stacklevel=2)
         mask = np.asarray(region, dtype=bool)
         return self._derive(

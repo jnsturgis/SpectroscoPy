@@ -460,7 +460,11 @@ def from_ftir(spectrum, method=None, *, bands=AMIDE_I_BANDS,
         II components are there to hold the baseline honest, and are reported
         in ``quality['outside_assignment']`` rather than silently dropped.
     model, derivative_weight, position_tolerance, **fit_kwargs
-        Passed to ``spectroscopy.spectra.Spectrum.fit_peaks``.
+        Passed to ``spectroscopy.spectra.Spectrum.fit_peaks``. Unless
+        ``derivative_span`` or ``derivative_window`` is given, the derivative
+        window is the usual 11 points, capped at 12 x-units (cm-1): 11 points
+        on a 2 cm-1 grid span 22 cm-1, wider than the narrow amide I
+        components.
 
     Returns
     -------
@@ -504,6 +508,15 @@ def from_ftir(spectrum, method=None, *, bands=AMIDE_I_BANDS,
     )
 
     band = spectrum.crop(*region)
+
+    # Cap the default 11-point window at 12 x-units: on a 2 cm-1 grid 11
+    # points span 22 cm-1, wider than the narrow amide I components, while on
+    # a fine grid 11 points is already narrower and is left alone.
+    if 'derivative_span' not in fit_kwargs and 'derivative_window' not in fit_kwargs:
+        spacing = float(np.median(np.abs(np.diff(band.x)))) if len(band) > 1 else 0.0
+        if 11 * spacing > 12.0:
+            fit_kwargs['derivative_span'] = 12.0
+
     fit = band.fit_peaks(positions, model=model,
                          derivative_weight=derivative_weight,
                          position_tolerance=position_tolerance, **fit_kwargs)

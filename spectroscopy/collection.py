@@ -182,9 +182,35 @@ class SpectrumCollection(Sequence):
         return len(self._spectra)
 
     def __getitem__(self, index):
+        """
+        ``c[i]`` is one Spectrum. ``c[a:b]``, ``c[[i, j]]`` and
+        ``c[boolean_mask]`` are collections, the mask having one entry per
+        spectrum -- e.g. ``c[c.parameters > 30]``.
+        """
         if isinstance(index, slice):
             return self._like(self._spectra[index])
+        if isinstance(index, (list, tuple, np.ndarray)):
+            return self.take(index)
         return self._spectra[index]
+
+    def take(self, indices) -> SpectrumCollection:
+        """
+        The spectra at ``indices`` (integers, or a boolean mask with one entry
+        per spectrum), as a collection of the same kind, in the order given.
+        """
+        chosen = np.asarray(indices)
+        if chosen.dtype == bool:
+            if chosen.shape != (len(self),):
+                raise IndexError(
+                    f"a boolean mask needs one entry per spectrum: got "
+                    f"{chosen.shape[0] if chosen.ndim else 0}, the collection "
+                    f"has {len(self)}"
+                )
+            chosen = np.flatnonzero(chosen)
+        elif chosen.size and not np.issubdtype(chosen.dtype, np.integer):
+            raise IndexError(
+                f"take() needs integers or a boolean mask, got {chosen.dtype}")
+        return self._like([self._spectra[int(i)] for i in chosen.ravel()])
 
     def __repr__(self) -> str:
         label = f" {self.name!r}" if self.name else ""

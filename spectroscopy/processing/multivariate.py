@@ -248,7 +248,9 @@ def _fit(method, matrix, n_components, random_state=None, **kwargs):
         components = model.components_
         reconstruction = weights @ components + centre
     elif method == 'nmf':
-        options = {'init': 'nndsvda', 'max_iter': 2000}
+        # 2000 did not converge on 15 x 1500-point ATR spectra; override with
+        # decompose(..., max_iter=...), which is passed through.
+        options = {'init': 'nndsvda', 'max_iter': 10000}
         options.update(kwargs)
         model = estimators['nmf'](n_components=n_components,
                                   random_state=random_state, **options)
@@ -282,6 +284,10 @@ def decompose(source, method='nmf', n_components=3, random_state=0, **kwargs):
         Fixed by default, because NMF and ICA are seed-dependent and a result
         that changes between runs is not one you can put in a paper. Use
         ``stability`` to find out how much it depends on the seed.
+    **kwargs
+        Passed to the scikit-learn estimator, e.g. ``max_iter=`` or ``tol=``.
+        NMF defaults to ``max_iter=10000``; scikit-learn warns if that is
+        still not enough.
 
     Returns
     -------

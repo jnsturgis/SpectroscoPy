@@ -122,4 +122,21 @@ def __getattr__(name):
 try:
     __version__ = _version("spectroscopy")
 except _PackageNotFoundError:        # running from a source tree, not installed
-    __version__ = "0.0.0+unknown"
+    def _version_from_git():
+        """'0.0.0+git.<describe>' for a source checkout, so a tester running
+        from git can say which tree they used."""
+        import pathlib  # noqa: PLC0415
+        import re  # noqa: PLC0415
+        import subprocess  # noqa: PLC0415
+        root = pathlib.Path(__file__).resolve().parent.parent
+        try:
+            described = subprocess.run(
+                ['git', 'describe', '--tags', '--always', '--dirty'],
+                cwd=root, capture_output=True, text=True, timeout=2,
+                check=True).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return "0.0.0+unknown"
+        local = re.sub(r'[^A-Za-z0-9]+', '.', described).strip('.')
+        return f"0.0.0+git.{local}" if local else "0.0.0+unknown"
+
+    __version__ = _version_from_git()

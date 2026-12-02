@@ -498,7 +498,7 @@ def fit_components(x, y, positions, *, model='voigt', fwhm=None,
     if derivative_weight and window_span > 0.75 * float(np.min(fitted_widths)):
         warnings.warn(
             f"the Savitzky-Golay window spans {window_span:.3g} in x units, "
-            f"wider than the narrowest fitted component "
+            f"more than 75% of the narrowest fitted component's FWHM "
             f"({float(np.min(fitted_widths)):.3g}). The second derivative is "
             "then distorted rather than smoothed, and fitted positions can "
             "shift by several units. Pass a smaller derivative_span, or "

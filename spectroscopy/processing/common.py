@@ -233,12 +233,14 @@ def als_baseline(y, lam=1e6, p=0.01, niter=10):
         return y.copy()
 
     differences = sparse.diags([1, -2, 1], [0, 1, 2], shape=(size - 2, size))
-    smoothness = lam * differences.T.dot(differences)
+    # CSC throughout: spsolve wants it, and a DIA sum warns on every call.
+    smoothness = (lam * differences.T.dot(differences)).tocsc()
 
     weights = np.ones(size)
     base = y.copy()
     for _ in range(int(niter)):
-        base = spsolve(sparse.diags(weights, 0) + smoothness, weights * y)
+        base = spsolve(sparse.diags(weights, 0, format='csc') + smoothness,
+                       weights * y)
         weights = p * (y > base) + (1 - p) * (y <= base)
     return base
 
@@ -475,6 +477,20 @@ def detect_peaks(x, y, method='second_derivative', *, troughs=None,
         search = -signal if direction == 'down' else signal
         indices, properties = _find_peaks(search, **kwargs)
         sign = np.full(len(indices), -1 if direction == 'down' else 1, dtype=int)
+
+    # Within half a window of either end the Savitzky-Golay derivative comes
+    # from one polynomial fitted to the end window, so it is smooth there and
+    # kinks where the sliding fits take over. That kink, at exactly half a
+    # window in, is reported as a "peak" on any cropped spectrum.
+    if signal is not y:
+        half = int(window_length) // 2
+        keep = (indices > half) & (indices < len(y) - 1 - half)
+        if not keep.all():
+            count = len(indices)
+            indices, sign = indices[keep], sign[keep]
+            properties = {key: (value[keep] if isinstance(value, np.ndarray)
+                                and len(value) == count else value)
+                          for key, value in properties.items()}
 
     # Recorded, not just acted on: which way the search ran and why is part of
     # reading the result, and it is the first thing to check when a peak list

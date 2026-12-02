@@ -200,7 +200,10 @@ def plot_collection(collection, ax=None, labels=None, colors=None,
     for index, (spectrum, name) in enumerate(zip(collection, names)):
         style = series_style(index)
         if colors is not None:
+            # The colours already tell the series apart; cycling line styles
+            # on top made a 15-trace colour ramp turn dashed at the fifth.
             style['color'] = colors[index % len(colors)]
+            style['linestyle'] = '-'
         plot(spectrum, ax, label=name, apply_labels=(index == 0),
              frame=frame, **_merge_style(style, kwargs))
 
@@ -241,7 +244,10 @@ def stack(collection, ax=None, offsets=None, gap=None, labels=None,
             zip(collection, names, offsets)):
         style = series_style(index)
         if colors is not None:
+            # The colours already tell the series apart; cycling line styles
+            # on top made a 15-trace colour ramp turn dashed at the fifth.
             style['color'] = colors[index % len(colors)]
+            style['linestyle'] = '-'
         ax.plot(spectrum.x, spectrum.y + offset, label=name,
                 **_merge_style(style, kwargs))
         if direct_labels:
