@@ -16,6 +16,13 @@ place to check exactly what a function accepts.
    spectroscopy.datasets
    spectroscopy.viz
    spectroscopy.io
+   spectroscopy.io.csv
+   spectroscopy.io.dpt
+   spectroscopy.io.jcamp
+   spectroscopy.io.opus
+   spectroscopy.io.spc
+   spectroscopy.io.spy
+   spectroscopy.io.table
    spectroscopy.processing
    spectroscopy.lineshapes
 ```

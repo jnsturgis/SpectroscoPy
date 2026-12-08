@@ -802,7 +802,7 @@ class Spectrum:
         --------
         >>> dry = film.subtract_reference(water, factor='fit',    # doctest: +SKIP
         ...                               region=(1900, 2400))
-        >>> dry.history[-1].parameters['factor']                 # doctest: +SKIP
+        >>> dry.history[-1].params['factor']                     # doctest: +SKIP
         0.734
         """
         if not isinstance(other, Spectrum):

@@ -20,6 +20,14 @@ Releases are on PyPI as `spectroscopy`. Numbering starts at 0.20.0; see
 - Fixed: `opus_history` held the file's block directory, not OPUS's history.
   It is now OPUS's log, one entry per line.
 
+### Documentation
+- The `subtract_reference` example read the fitted factor from
+  `history[-1].parameters`; the attribute is `history[-1].params`.
+- The API reference now has a page for each file-format module
+  (`spectroscopy.io.opus`, `.jcamp`, `.dpt`, `.csv`, `.spc`, `.spy`,
+  `.table`), so reader options such as `read_opus`'s `version=` and `block=`
+  are documented there.
+
 ## 0.21.0 (2026-12-02)
 
 From the first real analysis run on 0.20.0, an ATR-FTIR study of drying
