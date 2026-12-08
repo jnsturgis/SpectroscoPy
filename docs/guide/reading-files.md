@@ -60,8 +60,10 @@ wrote is a file OPUS would accept.
 Two instrument formats have extensions that carry no reliable type
 information, so both check the file's own magic value first.
 
-* OPUS numbers its files by measurement — `sample.0`, `sample.1` — so the
-  extension says nothing at all about what is inside.
+* OPUS numbers its files by measurement — `sample.0`, `sample.1`, or
+  `sample.0000`, `sample.0001` for a repeated measurement — so the extension
+  says nothing at all about what is inside. Any purely numeric extension is
+  checked for OPUS's magic number, and read as OPUS if it has it.
 * `.spc` is used by **Bruker for EPR data** as well as by Galactic. They share
   only the three letters.
 
@@ -83,16 +85,29 @@ except ValueError as error:
 
 ## When one file holds several spectra
 
-A native OPUS file often holds the same quantity twice: what was measured, and
-what was left after something was done to it inside the instrument software.
-Which one a `.dpt` export contains is not recoverable from the export, so the
-reader returns them all and records what it knows.
+A native OPUS file that was processed inside OPUS (atmospheric compensation,
+a spectrum subtraction ...) holds the same quantity twice: as measured, and
+after processing. `spc.read` returns the processed one, which is what OPUS
+displays and what a hand-made `.dpt` export usually contains. Ask for the
+other with `version=`:
 
 ```python
-spectra = spc.io.read_spectra("sample.0")
-for s in spectra:
-    print(s.metadata["opus_block"], s.metadata.get("opus_history", ""))
+spectrum = spc.read("AglQ.0000")                        # after processing
+original = spc.read("AglQ.0000", version="measured")    # as measured
+both = spc.io.read_spectra("AglQ.0000", version="all")
+
+print(spectrum.metadata["opus_version"])     # 'processed' or 'measured'
+print(spectrum.metadata["opus_history"])     # OPUS's own log, one entry per line
 ```
+
+The single-channel spectra are there too, as `block="ScSm"` (sample) and
+`block="ScRf"` (reference). Unlike a `.dpt`, the binary records the sampling
+accessory, so an ATR measurement comes back as `ATR-FTIR` rather than `FTIR`.
+The x axis keeps the file's high-to-low order, as the `.dpt` reader does, so a
+binary and its export give the same spectrum.
+
+A folder holding both the binaries and their exports matches both with a
+pattern like `AglQ.*`; use `*.0000` (or `*.[0-9]*`) for the binaries alone.
 
 ```{note}
 That block is not executed — it needs one of your own instrument files. The

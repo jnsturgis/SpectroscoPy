@@ -164,10 +164,33 @@ def known_extensions():
     return mapping
 
 
+#: The first four bytes of every Bruker OPUS file.
+_OPUS_MAGIC_BYTES = b'\x0a\x0a\xfe\xfe'
+
+
 def infer_file_type(path):
-    """Format name implied by a path's extension, or ``'unknown'``."""
+    """
+    Format name implied by a path's extension, or ``'unknown'``.
+
+    OPUS numbers its files rather than typing them (``sample.0``,
+    ``sample.0000`` for a repeated measurement), so any file starting with
+    OPUS's magic number is OPUS whatever its extension -- including a binary
+    that was saved by hand with a ``.dpt`` name.
+    """
+    if _starts_with(path, _OPUS_MAGIC_BYTES):
+        return 'opus'
     _, extension = os.path.splitext(os.fspath(path))
+    if extension[1:].isdigit():
+        return 'unknown'
     return known_extensions().get(extension.lower(), 'unknown')
+
+
+def _starts_with(path, magic):
+    try:
+        with open(path, 'rb') as handle:
+            return handle.read(len(magic)) == magic
+    except OSError:
+        return False
 
 
 def describe_formats():

@@ -3,6 +3,23 @@
 Releases are on PyPI as `spectroscopy`. Numbering starts at 0.20.0; see
 `packaging/RELEASING.md` for why.
 
+## Unreleased
+
+### OPUS binary files
+- Files with any numeric extension (`AglQ.0000`, as a repeated measurement
+  names them) are recognised as OPUS by their content.
+- A file processed inside OPUS (atmospheric compensation, subtraction) holds
+  the spectrum twice. `spc.read` now returns the processed one, matching what
+  OPUS displays and what a `.dpt` export usually holds, instead of refusing
+  with "holds 2 spectra". `version='measured'` or `'all'` gets the others.
+  `metadata['opus_version']` records which one you have.
+- The x axis keeps the file's order, and the technique comes from the
+  recorded accessory (`ATR-FTIR` for an ATR crystal), so a binary and its
+  `.dpt` export give the same Spectrum.
+- Fixed: the reference single channel was labelled `IgSm`; it is `ScRf`.
+- Fixed: `opus_history` held the file's block directory, not OPUS's history.
+  It is now OPUS's log, one entry per line.
+
 ## 0.21.0 (2026-12-02)
 
 From the first real analysis run on 0.20.0, an ATR-FTIR study of drying
