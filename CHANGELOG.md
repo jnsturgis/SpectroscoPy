@@ -3,7 +3,7 @@
 Releases are on PyPI as `spectroscopy`. Numbering starts at 0.20.0; see
 `packaging/RELEASING.md` for why.
 
-## Unreleased
+## 0.22.0 (2026-12-08)
 
 ### OPUS binary files
 - Files with any numeric extension (`AglQ.0000`, as a repeated measurement
